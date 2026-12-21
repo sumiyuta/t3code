@@ -63,6 +63,8 @@ import {
   ArrowLeftIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  Columns3Icon,
+  FactoryIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -1746,6 +1748,28 @@ function OpenCommandPaletteDialog(props: {
             ? paletteRouteTarget.threadRef.environmentId
             : null),
       );
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:board",
+    searchTerms: ["board", "kanban", "table", "review", "triage", "看板", "ボード"],
+    title: gt("Open board"),
+    icon: <Columns3Icon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/board", search: { view: "kanban" } });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:factory",
+    searchTerms: ["factory", "automation", "stages", "ファクトリー", "自動化"],
+    title: gt("Open factory"),
+    icon: <FactoryIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/board", search: { view: "factory" } });
     },
   });
 
