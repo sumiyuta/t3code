@@ -14,6 +14,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   Columns3Icon,
+  CpuIcon,
   ExternalLinkIcon,
   FactoryIcon,
   GripVerticalIcon,
@@ -47,20 +48,36 @@ import { ProjectFavicon } from "../ProjectFavicon";
 import { useSnoozeWakeClock } from "../Sidebar.logic";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Kbd } from "../ui/kbd";
+import { Label } from "../ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset, SidebarTrigger, useSidebar } from "../ui/sidebar";
+import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardCard } from "./BoardCard";
 import { BoardColumnPill, BoardTableView } from "./BoardTableView";
 import {
   BOARD_COLUMNS,
   buildBoardSnapshot,
+  buildCarbonCommanderBrief,
   classifyBoardThreadColumn,
+  resolveModelSelectionForPreset,
   type BoardColumnId,
   type BoardSearch,
   type BoardViewMode,
+  type FactoryModelPreset,
 } from "./boardView.logic";
 import { FactoryTabView } from "./FactoryTabView";
 
@@ -110,6 +127,12 @@ export function BoardWorkspacePage() {
     BooleanPreferenceSchema,
   );
   const [searchInput, setSearchInput] = useState(search.q ?? "");
+
+  const [commanderDialogOpen, setCommanderDialogOpen] = useState(false);
+  const [commanderProjectKey, setCommanderProjectKey] = useState("");
+  const [commanderGoal, setCommanderGoal] = useState("");
+  const [commanderWorkerEffort, setCommanderWorkerEffort] = useState<"high" | "medium">("high");
+  const [commanderIsolation, setCommanderIsolation] = useState<"shared" | "worktree">("shared");
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewMode: BoardViewMode = search.view ?? "kanban";
@@ -243,11 +266,49 @@ export function BoardWorkspacePage() {
   const handleStartNewThreadInProject = async (
     projectRef: ScopedProjectRef,
     promptTemplate = "",
+    modelPreset?: FactoryModelPreset,
   ) => {
     const opened = await handleNewThread(projectRef);
-    if (opened && promptTemplate.trim().length > 0) {
+    if (!opened) return;
+    const selection = resolveModelSelectionForPreset(modelPreset);
+    if (selection) {
+      useComposerDraftStore
+        .getState()
+        .setModelSelection(opened.draftId, selection, { explicit: true, replaceOptions: true });
+    }
+    if (promptTemplate.trim().length > 0) {
       useComposerDraftStore.getState().setPrompt(opened.draftId, promptTemplate.trim());
     }
+  };
+
+  const openCommanderDialog = (preferredProjectKey?: string) => {
+    const fallbackProject = snapshot.swimlanes[0]?.project ?? activeProjects[0] ?? null;
+    const defaultKey =
+      preferredProjectKey ??
+      (fallbackProject
+        ? scopedProjectKey(scopeProjectRef(fallbackProject.environmentId, fallbackProject.id))
+        : "");
+    setCommanderProjectKey(defaultKey);
+    setCommanderGoal("");
+    setCommanderWorkerEffort("high");
+    setCommanderIsolation("shared");
+    setCommanderDialogOpen(true);
+  };
+
+  const handleLaunchCarbonCommander = () => {
+    const targetProject = projectByKey.get(commanderProjectKey) ?? activeProjects[0] ?? null;
+    if (!targetProject || commanderGoal.trim().length === 0) return;
+    const brief = buildCarbonCommanderBrief({
+      goal: commanderGoal,
+      workerEffort: commanderWorkerEffort,
+      isolation: commanderIsolation,
+    });
+    setCommanderDialogOpen(false);
+    void handleStartNewThreadInProject(
+      scopeProjectRef(targetProject.environmentId, targetProject.id),
+      brief,
+      "carbon-commander",
+    );
   };
 
   const toggleSwimlaneCollapsed = (projectKey: string) => {
@@ -324,6 +385,13 @@ export function BoardWorkspacePage() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
+              {activeProjects.length > 0 ? (
+                <Button size="xs" variant="secondary" onClick={() => openCommanderDialog()}>
+                  <CpuIcon className="size-3.5 text-guest-foreground" />
+                  <T>Carbon Commander</T>
+                </Button>
+              ) : null}
+
               {activeProjects.length === 0 ? (
                 <Button
                   size="xs"
@@ -471,8 +539,8 @@ export function BoardWorkspacePage() {
                 liveCountsByProjectKey={liveCountsByProjectKey}
                 searchQuery={searchInput}
                 projectFilterKey={search.project}
-                onStartWorkflowThread={(projectRef, promptTemplate) => {
-                  void handleStartNewThreadInProject(projectRef, promptTemplate);
+                onStartWorkflowThread={(projectRef, promptTemplate, modelPreset) => {
+                  void handleStartNewThreadInProject(projectRef, promptTemplate, modelPreset);
                 }}
               />
             </div>
@@ -522,25 +590,45 @@ export function BoardWorkspacePage() {
                             </span>
                           </button>
 
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  aria-label={gt("New thread in project")}
-                                  onClick={() =>
-                                    void handleStartNewThreadInProject(swimlane.projectRef)
-                                  }
-                                />
-                              }
-                            >
-                              <PlusIcon className="size-3.5" />
-                            </TooltipTrigger>
-                            <TooltipPopup side="left">
-                              <T>New thread in project</T>
-                            </TooltipPopup>
-                          </Tooltip>
+                          <div className="flex items-center gap-1">
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    aria-label={gt("Launch Carbon Commander in project")}
+                                    onClick={() => openCommanderDialog(swimlane.projectKey)}
+                                  />
+                                }
+                              >
+                                <CpuIcon className="size-3.5 text-guest-foreground" />
+                              </TooltipTrigger>
+                              <TooltipPopup side="left">
+                                <T>Launch Carbon Commander in project</T>
+                              </TooltipPopup>
+                            </Tooltip>
+
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    aria-label={gt("New thread in project")}
+                                    onClick={() =>
+                                      void handleStartNewThreadInProject(swimlane.projectRef)
+                                    }
+                                  />
+                                }
+                              >
+                                <PlusIcon className="size-3.5" />
+                              </TooltipTrigger>
+                              <TooltipPopup side="left">
+                                <T>New thread in project</T>
+                              </TooltipPopup>
+                            </Tooltip>
+                          </div>
                         </div>
 
                         {!isCollapsed ? (
@@ -705,6 +793,133 @@ export function BoardWorkspacePage() {
           </>
         ) : null}
       </div>
+
+      <Dialog open={commanderDialogOpen} onOpenChange={setCommanderDialogOpen}>
+        <DialogPopup className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Carbon Commander x Codex Astra</T>
+            </DialogTitle>
+            <DialogDescription>
+              <T>
+                Launch Gemini Carbon (High) as the commander to decompose your goal and drive Codex
+                gpt-6.3-astra implementation loops until all checks pass.
+              </T>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="commander-project">
+                  <T>Project</T>
+                </Label>
+                <Select
+                  value={commanderProjectKey}
+                  onValueChange={(value) => {
+                    if (typeof value === "string") setCommanderProjectKey(value);
+                  }}
+                >
+                  <SelectTrigger id="commander-project" size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {activeProjects.map((project) => {
+                      const key = scopedProjectKey(
+                        scopeProjectRef(project.environmentId, project.id),
+                      );
+                      return (
+                        <SelectItem key={key} value={key}>
+                          {project.title}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectPopup>
+                </Select>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="commander-effort">
+                    <T>Codex Astra effort</T>
+                  </Label>
+                  <Select
+                    value={commanderWorkerEffort}
+                    onValueChange={(value) => {
+                      if (value === "high" || value === "medium") setCommanderWorkerEffort(value);
+                    }}
+                  >
+                    <SelectTrigger id="commander-effort" size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="high">
+                        <T>High (Complex / Multi-file)</T>
+                      </SelectItem>
+                      <SelectItem value="medium">
+                        <T>Medium (Fast iteration)</T>
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="commander-isolation">
+                    <T>Worker checkout mode</T>
+                  </Label>
+                  <Select
+                    value={commanderIsolation}
+                    onValueChange={(value) => {
+                      if (value === "shared" || value === "worktree") {
+                        setCommanderIsolation(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="commander-isolation" size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="shared">
+                        <T>Shared (Sequential slices)</T>
+                      </SelectItem>
+                      <SelectItem value="worktree">
+                        <T>Worktree (Parallel branches)</T>
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="commander-goal">
+                  <T>Goal / Backlog items</T>
+                </Label>
+                <Textarea
+                  id="commander-goal"
+                  rows={4}
+                  placeholder={gt(
+                    "Describe the feature, bug list, or multi-step backlog for Carbon Commander to drive with Codex Astra...",
+                  )}
+                  value={commanderGoal}
+                  onChange={(event) => setCommanderGoal(event.target.value)}
+                />
+              </div>
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" size="sm" />}>
+              <T>Cancel</T>
+            </DialogClose>
+            <Button
+              size="sm"
+              disabled={commanderGoal.trim().length === 0}
+              onClick={handleLaunchCarbonCommander}
+            >
+              <CpuIcon className="size-3.5" />
+              <T>Prepare Commander thread</T>
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </SidebarInset>
   );
 }

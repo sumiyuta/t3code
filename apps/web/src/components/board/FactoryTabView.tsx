@@ -8,8 +8,10 @@ import {
   BotIcon,
   CircleDashedIcon,
   Clock3Icon,
+  CpuIcon,
   PlayIcon,
   PlusIcon,
+  RadarIcon,
   Settings2Icon,
   Trash2Icon,
   UserCheckIcon,
@@ -40,6 +42,7 @@ import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import type { FactoryModelPreset } from "./boardView.logic";
 import {
   buildFactoryPresetTemplates,
   buildFactorySnapshot,
@@ -139,7 +142,11 @@ export function FactoryTabView({
   >;
   readonly searchQuery?: string | undefined;
   readonly projectFilterKey?: string | undefined;
-  readonly onStartWorkflowThread: (projectRef: ScopedProjectRef, promptTemplate: string) => void;
+  readonly onStartWorkflowThread: (
+    projectRef: ScopedProjectRef,
+    promptTemplate: string,
+    modelPreset?: FactoryModelPreset,
+  ) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -158,7 +165,10 @@ export function FactoryTabView({
   const [draftStage, setDraftStage] = useState<FactoryStage>("human_approval");
   const [draftTitle, setDraftTitle] = useState("");
   const [draftTrigger, setDraftTrigger] = useState("");
-  const [draftModel, setDraftModel] = useState(() => gt("Codex / gpt-6.3-astra (low)"));
+  const [draftModelPreset, setDraftModelPreset] = useState<FactoryModelPreset>("carbon-commander");
+  const [draftModel, setDraftModel] = useState(() =>
+    gt("Gemini Carbon (High) -> Codex Astra (High)"),
+  );
   const [draftPrompt, setDraftPrompt] = useState("");
 
   const handleScheduledTasksLoaded = (
@@ -190,7 +200,8 @@ export function FactoryTabView({
     setDraftStage(stage);
     setDraftTitle("");
     setDraftTrigger("");
-    setDraftModel(gt("Codex / gpt-6.3-astra (low)"));
+    setDraftModelPreset("carbon-commander");
+    setDraftModel(gt("Gemini Carbon (High) -> Codex Astra (High)"));
     setDraftPrompt("");
   };
 
@@ -211,6 +222,7 @@ export function FactoryTabView({
           stage: preset.stage,
           triggerLabel: preset.triggerLabel,
           modelLabel: preset.modelLabel,
+          modelPreset: preset.modelPreset,
           promptTemplate: preset.promptTemplate,
         }));
       if (additions.length === 0) return current;
@@ -235,6 +247,7 @@ export function FactoryTabView({
           stage: draftStage,
           triggerLabel: draftTrigger.trim() || gt("Manual / Custom"),
           modelLabel: draftModel.trim() || gt("Default model"),
+          modelPreset: draftModelPreset,
           promptTemplate: draftPrompt.trim(),
         },
       ],
@@ -280,6 +293,42 @@ export function FactoryTabView({
           onTasks={handleScheduledTasksLoaded}
         />
       ))}
+
+      <div className="mb-3 grid gap-2.5 rounded-xl border border-guest/30 bg-guest/8 p-3.5 sm:grid-cols-3">
+        <div className="flex items-start gap-2.5">
+          <CpuIcon className="mt-0.5 size-4 shrink-0 text-guest-foreground" />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-foreground">
+              <T>Commander: Gemini Carbon (High)</T>
+            </div>
+            <div className="text-2xs text-muted-foreground">
+              <T>Plans slices, reviews diffs, and drives continuous loops</T>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-start gap-2.5">
+          <BotIcon className="mt-0.5 size-4 shrink-0 text-info-foreground" />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-foreground">
+              <T>Builder: Codex Astra (High / Med)</T>
+            </div>
+            <div className="text-2xs text-muted-foreground">
+              <T>Continuous implementation & test execution via delegate_task</T>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-start gap-2.5">
+          <RadarIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-foreground">
+              <T>Patrol: Codex Astra (Low)</T>
+            </div>
+            <div className="text-2xs text-muted-foreground">
+              <T>Low-cost Slack triage, reply drafts, and scheduled checks</T>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div className="mb-4 grid gap-3 rounded-xl border border-border/75 bg-card/60 p-4 sm:grid-cols-4">
         <div className="space-y-1">
@@ -513,7 +562,11 @@ export function FactoryTabView({
                                             variant="ghost"
                                             aria-label={gt("Run workflow in new thread")}
                                             onClick={() =>
-                                              onStartWorkflowThread(projectRef, item.promptTemplate)
+                                              onStartWorkflowThread(
+                                                projectRef,
+                                                item.promptTemplate,
+                                                item.modelPreset,
+                                              )
                                             }
                                           />
                                         }
@@ -602,37 +655,81 @@ export function FactoryTabView({
           </DialogHeader>
           <DialogPanel>
             <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="factory-wf-stage">
-                  <T>Automation stage</T>
-                </Label>
-                <Select
-                  value={draftStage}
-                  onValueChange={(value) => {
-                    if (
-                      value === "full_auto" ||
-                      value === "human_approval" ||
-                      value === "unautomated"
-                    ) {
-                      setDraftStage(value);
-                    }
-                  }}
-                >
-                  <SelectTrigger id="factory-wf-stage" size="sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    <SelectItem value="full_auto">
-                      <T>Full automation</T>
-                    </SelectItem>
-                    <SelectItem value="human_approval">
-                      <T>Human approval</T>
-                    </SelectItem>
-                    <SelectItem value="unautomated">
-                      <T>Not automated yet</T>
-                    </SelectItem>
-                  </SelectPopup>
-                </Select>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="factory-wf-stage">
+                    <T>Automation stage</T>
+                  </Label>
+                  <Select
+                    value={draftStage}
+                    onValueChange={(value) => {
+                      if (
+                        value === "full_auto" ||
+                        value === "human_approval" ||
+                        value === "unautomated"
+                      ) {
+                        setDraftStage(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="factory-wf-stage" size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="full_auto">
+                        <T>Full automation</T>
+                      </SelectItem>
+                      <SelectItem value="human_approval">
+                        <T>Human approval</T>
+                      </SelectItem>
+                      <SelectItem value="unautomated">
+                        <T>Not automated yet</T>
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="factory-wf-preset">
+                    <T>Execution architecture</T>
+                  </Label>
+                  <Select
+                    value={draftModelPreset}
+                    onValueChange={(value) => {
+                      if (value === "carbon-commander") {
+                        setDraftModelPreset("carbon-commander");
+                        setDraftModel(gt("Gemini Carbon (High) -> Codex Astra (High)"));
+                      } else if (value === "astra-high") {
+                        setDraftModelPreset("astra-high");
+                        setDraftModel(gt("Codex / gpt-6.3-astra (high)"));
+                      } else if (value === "astra-low") {
+                        setDraftModelPreset("astra-low");
+                        setDraftModel(gt("Codex / gpt-6.3-astra (low)"));
+                      } else {
+                        setDraftModelPreset("default");
+                        setDraftModel(gt("Project default"));
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="factory-wf-preset" size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="carbon-commander">
+                        <T>Carbon Commander -&gt; Codex Astra</T>
+                      </SelectItem>
+                      <SelectItem value="astra-high">
+                        <T>Codex Astra (High)</T>
+                      </SelectItem>
+                      <SelectItem value="astra-low">
+                        <T>Codex Astra (Low / Triage)</T>
+                      </SelectItem>
+                      <SelectItem value="default">
+                        <T>Project default</T>
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
+                </div>
               </div>
 
               <div className="space-y-1.5">
@@ -665,7 +762,7 @@ export function FactoryTabView({
                   </Label>
                   <Input
                     id="factory-wf-model"
-                    placeholder={gt("Codex / gpt-6.3-astra (low)")}
+                    placeholder={gt("Gemini Carbon (High) -> Codex Astra (High)")}
                     value={draftModel}
                     onChange={(event) => setDraftModel(event.target.value)}
                   />

@@ -5,12 +5,21 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { FactoryModelPreset } from "./boardView.logic";
 
 export const FACTORY_STAGES = ["full_auto", "human_approval", "unautomated"] as const;
 
 export type FactoryStage = (typeof FACTORY_STAGES)[number];
 
 const FactoryStageSchema = Schema.Literals(FACTORY_STAGES);
+
+const FactoryModelPresetSchema = Schema.Literals([
+  "carbon-commander",
+  "astra-high",
+  "astra-medium",
+  "astra-low",
+  "default",
+]);
 
 const StoredFactoryWorkflowSchema = Schema.Struct({
   id: Schema.String,
@@ -19,6 +28,7 @@ const StoredFactoryWorkflowSchema = Schema.Struct({
   stage: FactoryStageSchema,
   triggerLabel: Schema.String,
   modelLabel: Schema.String,
+  modelPreset: Schema.optionalKey(FactoryModelPresetSchema),
   promptTemplate: Schema.String,
 });
 
@@ -43,6 +53,7 @@ export interface FactoryWorkflowCardItem {
   readonly stage: FactoryStage;
   readonly triggerLabel: string;
   readonly modelLabel: string;
+  readonly modelPreset?: FactoryModelPreset | undefined;
   readonly promptTemplate: string;
   readonly source: "custom" | "scheduled_task";
   readonly scheduledTask?: {
@@ -82,6 +93,7 @@ export interface FactoryPresetTemplate {
   readonly stage: FactoryStage;
   readonly triggerLabel: string;
   readonly modelLabel: string;
+  readonly modelPreset: FactoryModelPreset;
   readonly promptTemplate: string;
 }
 
@@ -90,26 +102,41 @@ export function buildFactoryPresetTemplates(
 ): ReadonlyArray<FactoryPresetTemplate> {
   return [
     {
+      key: "carbon-commander-astra-loop",
+      title: resolve(msg("Carbon Commander x Codex Astra Continuous Loop")),
+      stage: "human_approval",
+      triggerLabel: resolve(msg("Goal / Backlog Intake")),
+      modelLabel: resolve(msg("Gemini Carbon (High) -> Codex Astra (High)")),
+      modelPreset: "carbon-commander",
+      promptTemplate: resolve(
+        msg(
+          "Act as the Carbon Commander: break this goal into implementation slices, delegate coding & testing to Codex gpt-6.3-astra (high) via delegate_task continuously until every slice and check passes, and stop before commit/push in the Review column.",
+        ),
+      ),
+    },
+    {
+      key: "issue-intake-carbon-commander",
+      title: resolve(msg("Issue Intake (Carbon Commander -> Astra Worktree)")),
+      stage: "human_approval",
+      triggerLabel: resolve(msg("GitHub Issue (t3-auto)")),
+      modelLabel: resolve(msg("Gemini Carbon (High) -> Codex Astra (High)")),
+      modelPreset: "carbon-commander",
+      promptTemplate: resolve(
+        msg(
+          "Inspect the labeled GitHub Issue as Carbon Commander, orchestrate Codex gpt-6.3-astra implementation & test iterations in an isolated worktree until green, and park in the Review column without committing or pushing.",
+        ),
+      ),
+    },
+    {
       key: "slack-patrol-astra-low",
       title: resolve(msg("Slack Triage & Reply Drafts (Astra Low)")),
       stage: "human_approval",
       triggerLabel: resolve(msg("Every 15m / Slack Bot")),
       modelLabel: resolve(msg("Codex / gpt-6.3-astra (low)")),
+      modelPreset: "astra-low",
       promptTemplate: resolve(
         msg(
           "Review recent unread Slack messages for this project, classify into Needs Reply / Candidate Task / FYI, and prepare concise reply drafts without posting externally.",
-        ),
-      ),
-    },
-    {
-      key: "issue-intake-review",
-      title: resolve(msg("Issue Intake to Worktree Implementation")),
-      stage: "human_approval",
-      triggerLabel: resolve(msg("GitHub Issue (t3-auto)")),
-      modelLabel: resolve(msg("Codex / gpt-6.3-astra (medium)")),
-      promptTemplate: resolve(
-        msg(
-          "Pick up the newly labeled GitHub Issue in an isolated worktree, implement and run local checks, and leave the thread ready in the Review column without committing or pushing.",
         ),
       ),
     },
@@ -119,6 +146,7 @@ export function buildFactoryPresetTemplates(
       stage: "full_auto",
       triggerLabel: resolve(msg("Daily 09:00")),
       modelLabel: resolve(msg("Codex / gpt-6.3-astra (low)")),
+      modelPreset: "astra-low",
       promptTemplate: resolve(
         msg(
           "Run read-only project health and test checks, and summarize only regressions or anomalies.",
@@ -131,6 +159,7 @@ export function buildFactoryPresetTemplates(
       stage: "unautomated",
       triggerLabel: resolve(msg("Manual thread")),
       modelLabel: resolve(msg("Project default")),
+      modelPreset: "default",
       promptTemplate: "",
     },
   ];
@@ -241,6 +270,7 @@ export function buildFactorySnapshot(
       stage: workflow.stage,
       triggerLabel: workflow.triggerLabel,
       modelLabel: workflow.modelLabel,
+      modelPreset: workflow.modelPreset,
       promptTemplate: workflow.promptTemplate,
       source: "custom",
     };

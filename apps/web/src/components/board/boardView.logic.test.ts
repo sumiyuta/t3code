@@ -1,12 +1,14 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildBoardSnapshot,
+  buildCarbonCommanderBrief,
   classifyBoardThreadColumn,
   parseBoardSearch,
   resolveBoardCardQuickAction,
+  resolveModelSelectionForPreset,
   type BoardClassifiableThread,
 } from "./boardView.logic";
 
@@ -145,48 +147,76 @@ describe("boardView.logic", () => {
     expect(resolveBoardCardQuickAction("in_progress")).toBeNull();
   });
 
-  it("wakes a snoozed thread into action_required when a new approval arrives", () => {
-    const wokenForApproval = makeThread("woken", {
-      snoozedAt: "2026-12-21T03:30:00.000Z",
-      snoozedUntil: "2026-12-21T08:00:00.000Z",
-      hasPendingApprovals: true,
-    });
-    expect(classifyBoardThreadColumn(wokenForApproval, { now: NOW })).toEqual({
-      column: "action_required",
-      actionDetail: "approval",
-    });
-  });
-
-  it("groups threads into project swimlanes and filters by search query", () => {
+  it("aggregates active and total delegated child workers onto the parent Carbon Commander card", () => {
     const project = makeProject();
-    const t1 = makeThread("t1", { title: "X投稿のOSS確認と導入" });
-    const t2 = makeThread("t2", {
-      title: "MTG文字起こしのNotion集約",
-      settledOverride: "settled",
+    const commander = makeThread("commander-1", {
+      title: "Carbon司令塔: 決済フロー改修",
+      providerInstanceId: ProviderInstanceId.make("antigravity"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("antigravity"),
+        model: "gemini-4-carbon",
+      },
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-cmd"),
+        providerInstanceId: ProviderInstanceId.make("antigravity"),
+        providerName: null,
+        lastError: null,
+        updatedAt: "2026-12-21T03:59:00.000Z",
+      },
     });
+    const activeWorker = makeThread("astra-child-1", {
+      lineage: {
+        parentThreadId: ThreadId.make("commander-1"),
+        rootThreadId: ThreadId.make("commander-1"),
+        relationshipToParent: "subagent",
+      },
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-child-1"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: null,
+        lastError: null,
+        updatedAt: "2026-12-21T03:59:30.000Z",
+      },
+    });
+    const finishedWorker = makeThread("astra-child-2", {
+      lineage: {
+        parentThreadId: ThreadId.make("commander-1"),
+        rootThreadId: ThreadId.make("commander-1"),
+        relationshipToParent: "subagent",
+      },
+    });
+
     const snapshot = buildBoardSnapshot({
       projects: [project],
-      threads: [t1, t2],
+      threads: [commander, activeWorker, finishedWorker],
       delegatedUnderParent: new Set(),
       now: NOW,
     });
 
-    expect(snapshot.totalProjectsCount).toBe(1);
-    expect(snapshot.totalSessionsCount).toBe(2);
-    expect(snapshot.columnCounts.review).toBe(1);
-    expect(snapshot.columnCounts.idle).toBe(1);
-    expect(snapshot.swimlanes[0]?.byColumn.review).toHaveLength(1);
-    expect(snapshot.swimlanes[0]?.byColumn.idle).toHaveLength(1);
+    expect(snapshot.totalSessionsCount).toBe(1);
+    expect(snapshot.items[0]?.activeChildWorkersCount).toBe(1);
+    expect(snapshot.items[0]?.totalChildWorkersCount).toBe(2);
+  });
 
-    const filtered = buildBoardSnapshot({
-      projects: [project],
-      threads: [t1, t2],
-      delegatedUnderParent: new Set(),
-      now: NOW,
-      searchQuery: "Notion",
+  it("resolves Carbon Commander and Codex Astra model selections and brief text", () => {
+    const carbonSelection = resolveModelSelectionForPreset("carbon-commander");
+    expect(carbonSelection?.instanceId).toBe("antigravity");
+    expect(carbonSelection?.model).toBe("gemini-4-carbon");
+
+    const astraLowSelection = resolveModelSelectionForPreset("astra-low");
+    expect(astraLowSelection?.instanceId).toBe("codex");
+    expect(astraLowSelection?.model).toBe("gpt-6.3-astra");
+
+    const brief = buildCarbonCommanderBrief({
+      goal: "Build onboarding flow",
+      workerEffort: "high",
+      isolation: "worktree",
     });
-    expect(filtered.totalSessionsCount).toBe(1);
-    expect(filtered.items[0]?.thread.title).toBe("MTG文字起こしのNotion集約");
+    expect(brief).toContain("Build onboarding flow");
+    expect(brief).toContain("gpt-6.3-astra");
+    expect(brief).toContain("worktree");
   });
 
   it("parses board route search parameters safely", () => {

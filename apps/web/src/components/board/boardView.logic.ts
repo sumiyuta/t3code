@@ -13,8 +13,9 @@ import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   EnvironmentId,
+  ProviderInstanceId,
   ThreadId,
-  type ProviderInstanceId,
+  type ModelSelection,
   type ScopedProjectRef,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -43,6 +44,13 @@ export type BoardActionDetail =
   | null;
 
 export type BoardQuickAction = "settle" | "unsettle" | null;
+
+export type FactoryModelPreset =
+  | "carbon-commander"
+  | "astra-high"
+  | "astra-medium"
+  | "astra-low"
+  | "default";
 
 export interface BoardSearch {
   readonly view?: BoardViewMode | undefined;
@@ -82,6 +90,48 @@ export function parseBoardSearch(raw: Record<string, unknown>): BoardSearch {
       ? { selectedEnvironmentId, selectedThreadId }
       : {}),
   };
+}
+
+export function resolveModelSelectionForPreset(
+  preset: FactoryModelPreset | undefined,
+): ModelSelection | null {
+  if (!preset || preset === "default") return null;
+  if (preset === "carbon-commander") {
+    return {
+      instanceId: ProviderInstanceId.make("antigravity"),
+      model: "gemini-4-carbon",
+      options: [{ id: "thought_level", value: "high" }],
+    };
+  }
+  const effort = preset === "astra-low" ? "low" : preset === "astra-medium" ? "medium" : "high";
+  return {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-6.3-astra",
+    options: [{ id: "reasoningEffort", value: effort }],
+  };
+}
+
+export function buildCarbonCommanderBrief(input: {
+  readonly goal: string;
+  readonly workerEffort: "high" | "medium";
+  readonly isolation: "shared" | "worktree";
+}): string {
+  const trimmedGoal = input.goal.trim();
+  const isolationNote =
+    input.isolation === "worktree"
+      ? 'isolation: "worktree"（独立ブランチ並列）'
+      : 'isolation: "shared"（同一チェックアウトで段階スライス連続実行）';
+  return [
+    trimmedGoal,
+    "",
+    "---",
+    "【Carbon 司令塔 × Codex Astra 連続実装プロトコル】",
+    "あなたはこのタスクの司令塔（Gemini Carbon High）です。以下の手順でごりごり進めてください：",
+    "1. 初回に `orchestrator_capabilities` を1回呼び、ゴールを具体的な実装スライスと明確な検証条件に分解する。",
+    `2. 実装・テスト作成は \`delegate_task\` で \`codex\` / \`gpt-6.3-astra\`（\`reasoningEffort: "${input.workerEffort}"\`, ${isolationNote}）へ委任する。`,
+    "3. 子タスク完了の自動起床ごとに差分とテスト・型チェック・ビルド結果を検収し、残スライスや修正点があれば新しい `delegate_task` を連続投入して全検証がグリーンになるまで自律完走する（軽微な数行の手直しは自分で直接直す）。",
+    "4. 明示的な承認が出るまで commit / push / merge / 本番反映 / 外部投稿は行わず、ボードの「レビュー」列から即判断できる検収サマリを残して完了する。",
+  ].join("\n");
 }
 
 export type BoardClassifiableThread = Pick<
@@ -158,6 +208,23 @@ function resolveBoardActionDetail(thread: BoardClassifiableThread): BoardActionD
   return null;
 }
 
+function isThreadActivelyWorking(
+  thread: BoardClassifiableThread,
+  options: { readonly now: string },
+): boolean {
+  const runtimeStatus = thread.runtime?.status;
+  return (
+    (runtimeStatus === "running" && thread.blockedOnThreadWait !== true) ||
+    runtimeStatus === "waiting" ||
+    runtimeStatus === "preparing" ||
+    runtimeStatus === "starting" ||
+    runtimeStatus === "queued" ||
+    hasQueuedTurnStart(thread, options) ||
+    (runtimeStatus === "running" && thread.blockedOnThreadWait === true) ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+  );
+}
+
 export function classifyBoardThreadColumn(
   thread: BoardClassifiableThread,
   options: { readonly now: string },
@@ -171,18 +238,7 @@ export function classifyBoardThreadColumn(
     return { column: "action_required", actionDetail };
   }
 
-  const runtimeStatus = thread.runtime?.status;
-  const isActivelyWorking =
-    (runtimeStatus === "running" && thread.blockedOnThreadWait !== true) ||
-    runtimeStatus === "waiting" ||
-    runtimeStatus === "preparing" ||
-    runtimeStatus === "starting" ||
-    runtimeStatus === "queued" ||
-    hasQueuedTurnStart(thread, options) ||
-    (runtimeStatus === "running" && thread.blockedOnThreadWait === true) ||
-    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []);
-
-  if (isActivelyWorking) {
+  if (isThreadActivelyWorking(thread, options)) {
     return { column: "in_progress", actionDetail: null };
   }
 
@@ -210,6 +266,8 @@ export interface BoardThreadCardItem {
   readonly providerLabel: string;
   readonly modelLabel: string | null;
   readonly prNumber: number | null;
+  readonly activeChildWorkersCount: number;
+  readonly totalChildWorkersCount: number;
 }
 
 export interface BoardProjectSwimlane {
@@ -268,6 +326,26 @@ export function buildBoardSnapshot(input: {
     projectByKey.set(key, project);
   }
 
+  const childCountsByRootKey = new Map<string, { active: number; total: number }>();
+  for (const thread of input.threads) {
+    if (thread.archivedAt != null || thread.deletedAt != null) continue;
+    const isChild = isShownUnderParent(
+      { environmentId: thread.environmentId, threadId: thread.id },
+      thread.lineage,
+      input.delegatedUnderParent,
+    );
+    if (!isChild) continue;
+    const ownerThreadId = thread.lineage.rootThreadId ?? thread.lineage.parentThreadId;
+    if (!ownerThreadId || ownerThreadId === thread.id) continue;
+    const rootKey = `${thread.environmentId}:${ownerThreadId}`;
+    const existing = childCountsByRootKey.get(rootKey) ?? { active: 0, total: 0 };
+    existing.total += 1;
+    if (isThreadActivelyWorking(thread, { now: input.now })) {
+      existing.active += 1;
+    }
+    childCountsByRootKey.set(rootKey, existing);
+  }
+
   const columnCounts: Record<BoardColumnId, number> = {
     on_hold: 0,
     in_progress: 0,
@@ -312,6 +390,10 @@ export function buildBoardSnapshot(input: {
       fallbackProviderLabel(thread.providerInstanceId);
     const modelLabel = thread.modelSelection?.model ? String(thread.modelSelection.model) : null;
     const prNumber = thread.linkedPullRequest?.number ?? thread.branchPullRequest?.number ?? null;
+    const childStats = childCountsByRootKey.get(`${thread.environmentId}:${thread.id}`) ?? {
+      active: 0,
+      total: 0,
+    };
 
     if (normalizedQuery.length > 0) {
       const haystack = normalizeSearchText(
@@ -347,6 +429,8 @@ export function buildBoardSnapshot(input: {
       providerLabel,
       modelLabel,
       prNumber,
+      activeChildWorkersCount: childStats.active,
+      totalChildWorkersCount: childStats.total,
     };
 
     allItems.push(item);

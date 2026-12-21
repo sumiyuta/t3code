@@ -1,11 +1,12 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
-import { CheckCircle2Icon, GitBranchIcon, RotateCcwIcon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
+import { BotIcon, CheckCircle2Icon, GitBranchIcon, RotateCcwIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -178,7 +179,24 @@ export function BoardTableView({
                   <BoardColumnPill column={item.column} />
                 </td>
                 <td className="max-w-md px-3 py-2.5">
-                  <div className="truncate font-medium text-foreground">{title}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-medium text-foreground">{title}</span>
+                    {item.activeChildWorkersCount > 0 ? (
+                      <Badge variant="info" size="sm">
+                        <BotIcon className="size-3" />
+                        <T>
+                          Astra x <Var>{item.activeChildWorkersCount}</Var>
+                        </T>
+                      </Badge>
+                    ) : item.totalChildWorkersCount > 0 ? (
+                      <Badge variant="secondary" size="sm">
+                        <BotIcon className="size-3" />
+                        <T>
+                          Commander · <Var>{item.totalChildWorkersCount}</Var>
+                        </T>
+                      </Badge>
+                    ) : null}
+                  </div>
                   {item.thread.branch ? (
                     <div className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
                       <GitBranchIcon className="size-3 shrink-0" />

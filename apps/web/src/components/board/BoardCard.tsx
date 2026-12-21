@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
-import { CheckCircle2Icon, FileTextIcon, PinIcon, RotateCcwIcon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
+import { BotIcon, CheckCircle2Icon, FileTextIcon, PinIcon, RotateCcwIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -104,6 +104,21 @@ export function BoardCard({
             <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
               <PullRequestGlyph.pullRequest className="size-3" />#{item.prNumber}
             </span>
+          ) : null}
+          {item.activeChildWorkersCount > 0 ? (
+            <Badge variant="info" size="sm">
+              <BotIcon className="size-3" />
+              <T>
+                Astra x <Var>{item.activeChildWorkersCount}</Var>
+              </T>
+            </Badge>
+          ) : item.totalChildWorkersCount > 0 ? (
+            <Badge variant="secondary" size="sm">
+              <BotIcon className="size-3" />
+              <T>
+                Commander · <Var>{item.totalChildWorkersCount}</Var>
+              </T>
+            </Badge>
           ) : null}
           <BoardActionBadge detail={item.actionDetail} />
         </div>
