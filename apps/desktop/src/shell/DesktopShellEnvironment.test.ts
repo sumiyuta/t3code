@@ -89,6 +89,34 @@ function makeSlowProcess(
   });
 }
 
+it.effect("does not load owner shell profiles for the isolated fork", () =>
+  runShellEnvironment({
+    env: { HOME: "/owner", PATH: "/usr/bin:/bin", T3CODE_FORK_PROVIDER_HOME: "/fork/providers" },
+    platform: "darwin",
+    userShell: "/bin/zsh",
+    handler: () => {
+      throw new Error("Owner shell profile must not execute");
+    },
+  }).pipe(Effect.map((prepared) => assert.isTrue(prepared))),
+);
+
+function makeHungProcess(): ChildProcessSpawner.ChildProcessHandle {
+  return ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(124),
+    stdout: Stream.never,
+    stderr: Stream.never,
+    all: Stream.never,
+    exitCode: Effect.never,
+    exitStatus: Effect.never,
+    isRunning: Effect.succeed(true),
+    kill: () => Effect.never,
+    stdin: Sink.drain,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    unref: Effect.succeed(Effect.void),
+  });
+}
+
 function withProcessEnv<A, E, R>(
   env: NodeJS.ProcessEnv,
   effect: Effect.Effect<A, E, R>,

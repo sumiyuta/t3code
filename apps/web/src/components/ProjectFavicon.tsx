@@ -15,6 +15,7 @@ import { projectIconColorClassName } from "../projectIconColors";
 import { ProjectMonogram } from "./ProjectMonogram";
 import { observeIntersection } from "~/lib/observeIntersection";
 import { cn } from "~/lib/utils";
+import { isForkDesktop } from "../env";
 
 // All lucide icons load as one chunk, only once a project uses a lucide override.
 const LucideProjectIcon = lazy(() =>
@@ -83,6 +84,16 @@ function renderExplicitProjectIcon(
 export function ProjectFavicon(input: ProjectFaviconProps) {
   const explicit = renderExplicitProjectIcon(input.project.projectIcon, input.className);
   if (explicit !== null) return explicit;
+  // Sidebar icons must not inspect a checkout just because its history was imported.
+  if (isForkDesktop) {
+    return (
+      <ProjectFaviconFallback
+        className={input.className}
+        icon={input.fallbackIcon ?? FolderCodeIcon}
+        projectName={input.project.title}
+      />
+    );
+  }
   if (input.defer) return <DeferredAutomaticProjectFavicon {...input} />;
   return <AutomaticProjectFavicon {...input} />;
 }

@@ -130,8 +130,15 @@ const nodeBinDirOf = (nodePath: string): string => {
   return lastSlash > 0 ? nodePath.slice(0, lastSlash) : "/usr/bin";
 };
 
-const backendChildEnvPatch = (): Record<string, string | undefined> =>
-  Object.fromEntries(DESKTOP_BACKEND_ENV_NAMES.map((name) => [name, undefined]));
+const backendChildEnvPatch = (env: NodeJS.ProcessEnv): Record<string, string | undefined> => ({
+  ...Object.fromEntries(DESKTOP_BACKEND_ENV_NAMES.map((name) => [name, undefined])),
+  ...(env.T3CODE_FORK_PROVIDER_HOME
+    ? {
+        HOME: env.T3CODE_FORK_PROVIDER_HOME,
+        ZDOTDIR: env.T3CODE_FORK_PROVIDER_HOME,
+      }
+    : {}),
+});
 
 const getWslEnvEntryName = (entry: string): string => {
   const slashIndex = entry.indexOf("/");
@@ -555,10 +562,17 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...buildObservabilityFragment(input.observabilitySettings),
     };
 
+    const hostEnv = yield* HostProcess.Environment;
+    const sandbox =
+      environment.platform === "darwin" &&
+      hostEnv.T3CODE_FORK_PROFILE_NAME?.startsWith("synthetic-")
+        ? hostEnv.T3CODE_FORK_BACKEND_SANDBOX
+        : undefined;
     return {
-      executablePath: process.execPath,
+      executablePath: sandbox === undefined ? process.execPath : "/usr/bin/sandbox-exec",
       // Packaged builds have a separate cache; --require prevents cache settings leaking to provider subprocesses.
       args: [
+        ...(sandbox === undefined ? [] : ["-f", sandbox, process.execPath]),
         ...(environment.isPackaged ? ["--require", environment.compileCachePath] : []),
         environment.backendEntryPath,
         "--bootstrap-fd",
@@ -567,7 +581,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       entryPath: environment.backendEntryPath,
       cwd: environment.backendCwd,
       env: {
-        ...backendChildEnvPatch(),
+        ...backendChildEnvPatch(yield* HostProcess.Environment),
         ELECTRON_RUN_AS_NODE: "1",
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
@@ -710,7 +724,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     cwd: environment.backendCwd,
     env: {
       ...parentEnvWithoutT3Home,
-      ...backendChildEnvPatch(),
+      ...backendChildEnvPatch(env),
       ...forwardedEnv,
       ...(wslEnv !== undefined ? { WSLENV: wslEnv } : {}),
     },

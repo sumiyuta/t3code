@@ -35,6 +35,7 @@ const compactEnv = (env: Readonly<Record<string, string | undefined>>): Record<s
 
 export const DesktopConfig = Config.all({
   appDataDirectory: trimmedString("APPDATA"),
+  desktopAppDataDirectory: trimmedString("T3CODE_DESKTOP_APP_DATA_DIR"),
   xdgConfigHome: trimmedString("XDG_CONFIG_HOME"),
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
   t3Home: trimmedString("T3CODE_HOME"),
@@ -66,5 +67,8 @@ export const DesktopConfig = Config.all({
   ),
 });
 
-export const layerTest = (env: Readonly<Record<string, string | undefined>>) =>
+export const layerFromEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: compactEnv(env) }));
+
+export const layerTest = (env: Readonly<Record<string, string | undefined>>) =>
+  layerFromEnvironment(env);

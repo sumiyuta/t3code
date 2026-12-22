@@ -228,6 +228,22 @@ const withPackagedWslHarness = <A, E, R>(
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("DesktopBackendConfiguration", () => {
+  it.effect("keeps provider discovery in the dedicated HOME while the GUI uses the OS HOME", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const start = yield* configuration.resolvePrimary;
+        assert.equal(start.env.HOME, "/fork/providers");
+        assert.equal(start.env.ZDOTDIR, "/fork/providers");
+      }),
+    ).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        HOME: "/owner",
+        T3CODE_FORK_PROVIDER_HOME: "/fork/providers",
+      }),
+    ),
+  );
+
   it.effect("resolvePrimary produces a stable scoped bootstrap token", () =>
     withHarness(
       Effect.gen(function* () {
@@ -277,6 +293,74 @@ describe("DesktopBackendConfiguration", () => {
         );
       }),
     ),
+  );
+
+  it.effect("wraps only an explicit synthetic Fork backend in its OS sandbox", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const config = yield* configuration.resolvePrimary;
+        assert.equal(config.executablePath, "/usr/bin/sandbox-exec");
+        assert.deepEqual(config.args.slice(0, 3), [
+          "-f",
+          "/synthetic/workspace-sandbox.sb",
+          process.execPath,
+        ]);
+        assert.equal(config.env.ELECTRON_RUN_AS_NODE, "1");
+        assert.equal(config.bootstrapDelivery, "fd3");
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          T3CODE_FORK_PROFILE_NAME: "synthetic-test",
+          T3CODE_FORK_BACKEND_SANDBOX: "/synthetic/workspace-sandbox.sb",
+        }),
+      ),
+    ),
+  );
+
+  it.effect("resolvePrimary starts from server.asar without materializing the WSL tree", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-backend-config-test-",
+      });
+      const resourcesPath = path.join(baseDir, "resources");
+
+      const config = yield* Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        return yield* configuration.resolvePrimary;
+      }).pipe(
+        Effect.provide(
+          layerBackendConfiguration().pipe(
+            Layer.provideMerge(layerServerExposure),
+            Layer.provideMerge(DesktopAppSettings.layerTest()),
+            Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+            Layer.provideMerge(
+              Layer.succeed(
+                DesktopWslServerTree.DesktopWslServerTree,
+                DesktopWslServerTree.DesktopWslServerTree.of({
+                  ensure: Effect.die("Windows primary must not extract the WSL server tree"),
+                  cleanupLegacy: Effect.die("Windows primary must not clean the WSL server tree"),
+                }),
+              ),
+            ),
+            Layer.provideMerge(
+              layerEnvironment(baseDir, {
+                appPath: `${resourcesPath}/app.asar`,
+                platform: "win32",
+                resourcesPath,
+              }),
+            ),
+          ),
+        ),
+      );
+
+      assert.equal(
+        config.entryPath,
+        path.join(resourcesPath, "server.asar/apps/server/dist/bin.mjs"),
+      );
+      assert.equal(config.env.ELECTRON_RUN_AS_NODE, "1");
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect("resolveWsl pins a default-tracking run to the concrete default distro", () =>
